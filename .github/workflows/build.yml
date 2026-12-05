@@ -41,18 +41,20 @@ jobs:
     - name: Build APK
       run: gradle testDebugUnitTest assembleRelease
 
-    - name: Read application version
+    - name: Name APK from its built version
       id: version
       run: |
-        version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
-        test -n "$version"
-        echo "name=$version" >> "$GITHUB_OUTPUT"
+        dir=app/build/outputs/apk/release
+        version="$(jq -er '.elements[0].versionName' "$dir/output-metadata.json")"
+        apk="$dir/FlightLog-$version-build-$GITHUB_RUN_NUMBER.apk"
+        cp "$dir/app-release.apk" "$apk"
+        printf 'name=%s\napk=%s\n' "$version" "$apk" >> "$GITHUB_OUTPUT"
 
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: "v${{ steps.version.outputs.name }}-build.${{ github.run_number }}"
         name: "FlightLog ${{ steps.version.outputs.name }} (build ${{ github.run_number }})"
-        files: app/build/outputs/apk/release/*.apk
+        files: ${{ steps.version.outputs.apk }}
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
