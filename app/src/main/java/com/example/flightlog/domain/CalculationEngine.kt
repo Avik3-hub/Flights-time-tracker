@@ -52,23 +52,18 @@ object CalculationEngine {
         dutyRecord: DutyEntity?,
         tariff: TariffEntity
     ): MonthlyReport {
-        val totalLandMinutes = flights.sumOf { it.landTimeMinutes }
-        val totalSeaMinutes = flights.sumOf { it.seaTimeMinutes }
-        val totalMinutes = totalLandMinutes + totalSeaMinutes
-
-        // Подсчет уникальных лётных дней по календарной дате
-        val totalFlightDays = flights
-            .map { flight ->
-                val cal = Calendar.getInstance().apply { timeInMillis = flight.dateTimestamp }
-                "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
-            }
-            .distinct()
-            .size
-
+        var totalLandMinutes = 0
+        var totalSeaMinutes = 0
+        val days = HashSet<Long>()
+        val cal = Calendar.getInstance()
         var landPayment = 0.0
         var seaPayment = 0.0
 
         for (flight in flights) {
+            cal.timeInMillis = flight.dateTimestamp
+            days.add(cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR))
+            totalLandMinutes += flight.landTimeMinutes
+            totalSeaMinutes += flight.seaTimeMinutes
             landPayment += (flight.landTimeMinutes / 60.0) * tariff.landHourlyRate * TAX_FACTOR
             seaPayment += (flight.seaTimeMinutes / 60.0) * tariff.seaHourlyRate * TAX_FACTOR
         }
@@ -84,8 +79,8 @@ object CalculationEngine {
         return MonthlyReport(
             totalLandMinutes = totalLandMinutes,
             totalSeaMinutes = totalSeaMinutes,
-            totalMinutes = totalMinutes,
-            totalFlightDays = totalFlightDays,
+            totalMinutes = totalLandMinutes + totalSeaMinutes,
+            totalFlightDays = days.size,
             landPayment = landPayment,
             seaPayment = seaPayment,
             dutyPayment = dutyPayment,
@@ -102,35 +97,32 @@ object CalculationEngine {
         duties: List<DutyEntity>,
         tariffs: List<TariffEntity>
     ): MonthlyReport {
-        val totalLandMinutes = flights.sumOf { it.landTimeMinutes }
-        val totalSeaMinutes = flights.sumOf { it.seaTimeMinutes }
-        val totalMinutes = totalLandMinutes + totalSeaMinutes
-
-        val totalFlightDays = flights
-            .map { flight ->
-                val cal = Calendar.getInstance().apply { timeInMillis = flight.dateTimestamp }
-                "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
-            }
-            .distinct()
-            .size
-
+        var totalLandMinutes = 0
+        var totalSeaMinutes = 0
+        val days = HashSet<Long>()
+        val cal = Calendar.getInstance()
+        // Keep the cache local so edited rates take effect on the next report.
+        val monthlyTariffs = HashMap<Int, TariffEntity>()
+        fun tariffFor(year: Int, month: Int) = monthlyTariffs.getOrPut(year * 12 + month) {
+            getActiveTariff(tariffs, year, month)
+        }
         var landPayment = 0.0
         var seaPayment = 0.0
 
         for (flight in flights) {
-            val cal = Calendar.getInstance().apply { timeInMillis = flight.dateTimestamp }
-            val fYear = cal.get(Calendar.YEAR)
-            val fMonth = cal.get(Calendar.MONTH) + 1
-
-            val tariff = getActiveTariff(tariffs, fYear, fMonth)
-
+            cal.timeInMillis = flight.dateTimestamp
+            val year = cal.get(Calendar.YEAR)
+            days.add(year * 1000L + cal.get(Calendar.DAY_OF_YEAR))
+            val tariff = tariffFor(year, cal.get(Calendar.MONTH) + 1)
+            totalLandMinutes += flight.landTimeMinutes
+            totalSeaMinutes += flight.seaTimeMinutes
             landPayment += (flight.landTimeMinutes / 60.0) * tariff.landHourlyRate * TAX_FACTOR
             seaPayment += (flight.seaTimeMinutes / 60.0) * tariff.seaHourlyRate * TAX_FACTOR
         }
 
         var dutyPayment = 0.0
         for (duty in duties) {
-            val tariff = getActiveTariff(tariffs, duty.year, duty.month)
+            val tariff = tariffFor(duty.year, duty.month)
             dutyPayment += duty.dutyDays * tariff.dutyDayRate * TAX_FACTOR
         }
 
@@ -139,8 +131,8 @@ object CalculationEngine {
         return MonthlyReport(
             totalLandMinutes = totalLandMinutes,
             totalSeaMinutes = totalSeaMinutes,
-            totalMinutes = totalMinutes,
-            totalFlightDays = totalFlightDays,
+            totalMinutes = totalLandMinutes + totalSeaMinutes,
+            totalFlightDays = days.size,
             landPayment = landPayment,
             seaPayment = seaPayment,
             dutyPayment = dutyPayment,

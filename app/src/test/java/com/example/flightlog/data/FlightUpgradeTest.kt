@@ -22,6 +22,33 @@ import kotlinx.coroutines.flow.first
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
 class FlightUpgradeTest {
+    @Test fun reportHandlesRepeatedDaysAndOutOfOrderTariffChanges() {
+        fun flight(year: Int, month: Int, day: Int, hour: Int): FlightEntity {
+            val date = java.util.Calendar.getInstance().apply {
+                clear()
+                set(year, month - 1, day, hour, 0)
+            }
+            return FlightEntity(dateTimestamp = date.timeInMillis, aircraftNumber = "22468",
+                captain = "Иванов", missionNumber = null, landTimeMinutes = 60, seaTimeMinutes = 30)
+        }
+        val rates = listOf(TariffEntity(2027, 1, 200.0, 400.0, 60.0),
+            TariffEntity(2026, 1, 100.0, 200.0, 30.0))
+        val flights = listOf(flight(2027, 1, 1, 0), flight(2026, 12, 31, 23),
+            flight(2027, 1, 1, 8), flight(2026, 1, 1, 10))
+        val duties = listOf(DutyEntity(2027, 1, 2), DutyEntity(2026, 12, 1))
+        val result = CalculationEngine.calculateReport(flights, duties, rates)
+        assertEquals(3, result.totalFlightDays)
+        assertEquals(360, result.totalMinutes)
+        assertEquals(600.0 * 0.87, result.landPayment, 1e-8)
+        assertEquals(600.0 * 0.87, result.seaPayment, 1e-8)
+        assertEquals(150.0 * 0.87, result.dutyPayment, 1e-8)
+        val fixed = CalculationEngine.calculateMonthlyReport(flights, null, rates.first())
+        assertEquals(3, fixed.totalFlightDays)
+        assertEquals(1600.0 * 0.87, fixed.totalPayment, 1e-8)
+        val changed = CalculationEngine.calculateReport(flights, emptyList(), rates.drop(1))
+        assertEquals(800.0 * 0.87, changed.totalPayment, 1e-8)
+    }
+
     @Test fun migrationPreservesAllRecordsAndAllowsEditingType() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "upgrade-test.db"
