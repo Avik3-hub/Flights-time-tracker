@@ -1,0 +1,60 @@
+name: Android quality check
+on:
+  workflow_dispatch:
+  push:
+    branches: [changes/pending]
+    paths: ['.github/workflows/quality.yml', 'qa/request.txt']
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: baseline
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-34 build-tools;35.0.0
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.5'
+          cache-read-only: true
+      - name: Test and prepare comparable debug APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Baseline $(git -C baseline rev-parse HEAD), candidate $(git -C candidate rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          (cd baseline && gradle :app:assembleDebug)
+          (cd candidate && gradle :app:testDebugUnitTest :app:assembleDebug)
+          for dir in baseline candidate; do
+            cp "$dir/app/build/outputs/apk/debug/app-debug.apk" "$dir.apk"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check APK, update, stored file and startup
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 300
+          script: python3 candidate/qa/check_apk.py com.example.flightlog baseline.apk candidate.apk --emulator
