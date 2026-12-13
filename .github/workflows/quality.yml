@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Baseline $(git -C baseline rev-parse HEAD), candidate $(git -C candidate rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          export JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2"
+          export JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2"
           trap 'find candidate -path "*/test-results/*/*.xml" -exec grep -h -E "Caused by:|<failure message=" {} + | head -c 3000 || true' ERR
           (cd baseline && gradle :app:assembleDebug)
           (cd candidate && gradle :app:testDebugUnitTest :app:assembleDebug)
