@@ -28,9 +28,8 @@ def require(ok, message):
 
 def inspect(path):
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools"
-    tools = max((p for p in tools.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name)
-                 and (p / "apksigner").is_file() and (p / "aapt").is_file()),
-                key=lambda p: tuple(map(int, p.name.split("."))))
+    # Use the same signer on every runner, including after emulator SDK setup.
+    tools = tools / "35.0.0"
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None, "Ошибка CRC в APK")
         require({"classes.dex", "AndroidManifest.xml"} <= set(apk.namelist()), "Неполный APK")
@@ -104,11 +103,13 @@ if __name__ == "__main__":
     parser.add_argument("before")
     parser.add_argument("after")
     parser.add_argument("--emulator", action="store_true")
+    parser.add_argument("--debug-check", action="store_true")
     args = parser.parse_args()
     old, new = inspect(args.before), inspect(args.after)
     compare(old, new, args.package)
-    if args.emulator:
+    if args.emulator or args.debug_check:
         require(old["debug"] and new["debug"], "Проверка данных требует отладочных APK")
-        exercise(args.before, args.after, old, new)
+        if args.emulator:
+            exercise(args.before, args.after, old, new)
     else:
         require(not new["debug"], "Релиз не должен быть отладочным")

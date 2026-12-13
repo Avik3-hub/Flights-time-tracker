@@ -39,11 +39,17 @@ jobs:
         run: |
           set -euo pipefail
           echo "Baseline $(git -C baseline rev-parse HEAD), candidate $(git -C candidate rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          export JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2"
+          trap 'find candidate -path "*/test-results/*/*.xml" -exec grep -h -E "Caused by:|<failure message=" {} + | head -c 3000 || true' ERR
           (cd baseline && gradle :app:assembleDebug)
           (cd candidate && gradle :app:testDebugUnitTest :app:assembleDebug)
           for dir in baseline candidate; do
             cp "$dir/app/build/outputs/apk/debug/app-debug.apk" "$dir.apk"
           done
+      - name: Verify package metadata before booting Android
+        run: |
+          python3 candidate/qa/test_check_apk.py
+          python3 candidate/qa/check_apk.py com.example.flightlog baseline.apk candidate.apk --debug-check
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
