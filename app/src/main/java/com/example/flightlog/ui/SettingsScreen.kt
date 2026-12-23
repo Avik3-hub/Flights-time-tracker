@@ -53,6 +53,14 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val host = androidx.compose.ui.platform.LocalContext.current
+            androidx.compose.material3.OutlinedButton(onClick = {
+                val notes = runCatching { host.assets.open("updates.txt").bufferedReader().useLines { rows ->
+                    rows.joinToString("\n\n") { it.replace('\t', '\n') }
+                } }.getOrDefault("История недоступна в этой сборке.")
+                android.app.AlertDialog.Builder(host).setTitle("История обновлений")
+                    .setMessage(notes).setPositiveButton("Закрыть", null).show()
+            }, modifier = Modifier.fillMaxWidth()) { Text("История обновлений") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = effectiveYear.toString(),

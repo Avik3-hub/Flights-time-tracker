@@ -15,6 +15,10 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+    - name: Build offline update history
+      run: python3 tools/update_history.py app/build.gradle.kts:app/src/main/assets/updates.txt:-
 
     - name: Set up JDK 17
       uses: actions/setup-java@v5
